@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ClinicalData, AppState } from '../types';
 
 interface Props {
@@ -11,14 +11,66 @@ interface Props {
   appState: AppState;
 }
 
+interface ToastMessage {
+  id: number;
+  message: string;
+  fieldLabel: string;
+}
+
 const InputPanel: React.FC<Props> = ({ file, setFile, data, setData, onAnalyze, appState }) => {
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [toastCounter, setToastCounter] = useState(0);
+
+  const showToast = useCallback((fieldLabel: string, message: string) => {
+    // Không hiển thị toast trùng lặp cho cùng một trường
+    setToasts(prev => {
+      if (prev.some(t => t.fieldLabel === fieldLabel)) return prev;
+      const id = toastCounter;
+      setToastCounter(c => c + 1);
+      return [...prev, { id, message, fieldLabel }];
+    });
+  }, [toastCounter]);
+
+  const removeToast = useCallback((id: number) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
+  const FIELD_LABELS: Record<string, string> = {
+    age: 'Tuổi', temp: 'Nhiệt độ', bp: 'Huyết áp', respRate: 'Nhịp thở',
+    wbc: 'WBC Count', crp: 'CRP', spo2: 'SpO2', urea: 'Urea',
+  };
+
   const handleVitalsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    if (value === '') {
+      setData(prev => ({ ...prev, vitals: { ...prev.vitals, [name]: value } }));
+      return;
+    }
+    // Huyết áp cho phép dấu "/" (dạng 110/70)
+    if (name === 'bp') {
+      if (!/^[0-9]*\/?[0-9]*$/.test(value)) {
+        showToast(FIELD_LABELS[name] || name, `${FIELD_LABELS[name]} chỉ được nhập số và dấu "/" (VD: 110/70)`);
+        return;
+      }
+    } else {
+      if (!/^[0-9]*\.?[0-9]*$/.test(value)) {
+        showToast(FIELD_LABELS[name] || name, `${FIELD_LABELS[name]} chỉ được nhập số`);
+        return;
+      }
+    }
     setData(prev => ({ ...prev, vitals: { ...prev.vitals, [name]: value } }));
   };
 
   const handleLabsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    if (value === '') {
+      setData(prev => ({ ...prev, labs: { ...prev.labs, [name]: value } }));
+      return;
+    }
+    if (!/^[0-9]*\.?[0-9]*$/.test(value)) {
+      showToast(FIELD_LABELS[name] || name, `${FIELD_LABELS[name]} chỉ được nhập số`);
+      return;
+    }
     setData(prev => ({ ...prev, labs: { ...prev.labs, [name]: value } }));
   };
 
@@ -40,6 +92,13 @@ const InputPanel: React.FC<Props> = ({ file, setFile, data, setData, onAnalyze, 
 
   return (
     <div className="flex flex-col gap-4 overflow-y-auto pr-1 pb-4 h-full">
+      {/* Toast Notifications */}
+      <div style={{ position: 'fixed', top: '80px', right: '24px', zIndex: 9999, display: 'flex', flexDirection: 'column', gap: '8px', pointerEvents: 'none' }}>
+        {toasts.map((toast) => (
+          <ToastNotification key={toast.id} toast={toast} onRemove={removeToast} />
+        ))}
+      </div>
+
       {/* X-Ray Input Section */}
       <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
         <div className="flex items-center justify-between mb-4">
@@ -162,6 +221,109 @@ const InputPanel: React.FC<Props> = ({ file, setFile, data, setData, onAnalyze, 
   );
 };
 
+// Component Toast Notification custom theo phong cách trang web
+const ToastNotification: React.FC<{ toast: ToastMessage; onRemove: (id: number) => void }> = ({ toast, onRemove }) => {
+  const [isVisible, setIsVisible] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
+
+  useEffect(() => {
+    // Trigger slide-in animation
+    requestAnimationFrame(() => setIsVisible(true));
+
+    const timer = setTimeout(() => {
+      setIsExiting(true);
+      setTimeout(() => onRemove(toast.id), 300);
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [toast.id, onRemove]);
+
+  return (
+    <div
+      style={{
+        pointerEvents: 'auto',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        padding: '12px 18px',
+        borderRadius: '12px',
+        backgroundColor: '#fff',
+        border: '1px solid #fecaca',
+        boxShadow: '0 8px 30px rgba(239, 68, 68, 0.12), 0 2px 8px rgba(0,0,0,0.06)',
+        transform: isVisible && !isExiting ? 'translateX(0)' : 'translateX(120%)',
+        opacity: isVisible && !isExiting ? 1 : 0,
+        transition: 'all 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
+        maxWidth: '380px',
+        backdropFilter: 'blur(8px)',
+      }}
+    >
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: '32px',
+        height: '32px',
+        borderRadius: '8px',
+        backgroundColor: '#fef2f2',
+        flexShrink: 0,
+      }}>
+        <span className="material-symbols-outlined" style={{ fontSize: '18px', color: '#ef4444' }}>
+          error
+        </span>
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p style={{ 
+          fontSize: '11px', 
+          fontWeight: 700, 
+          color: '#ef4444', 
+          margin: 0,
+          letterSpacing: '0.02em',
+        }}>
+          Dữ liệu không hợp lệ
+        </p>
+        <p style={{ 
+          fontSize: '12px', 
+          fontWeight: 600, 
+          color: '#64748b', 
+          margin: '2px 0 0 0',
+          lineHeight: 1.4,
+        }}>
+          {toast.message}
+        </p>
+      </div>
+      <button
+        onClick={() => {
+          setIsExiting(true);
+          setTimeout(() => onRemove(toast.id), 300);
+        }}
+        style={{
+          background: 'none',
+          border: 'none',
+          cursor: 'pointer',
+          padding: '4px',
+          borderRadius: '6px',
+          color: '#94a3b8',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          transition: 'all 0.2s',
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.backgroundColor = '#fef2f2';
+          e.currentTarget.style.color = '#ef4444';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.backgroundColor = 'transparent';
+          e.currentTarget.style.color = '#94a3b8';
+        }}
+      >
+        <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>close</span>
+      </button>
+    </div>
+  );
+};
+
 const VInput: React.FC<{ label: string, name: string, value: string, onChange: (e: React.ChangeEvent<HTMLInputElement>) => void, unit?: string }> = ({ label, name, value, onChange, unit }) => (
   <label className="block">
     <span className="text-xs font-semibold text-slate-500 mb-1.5 block">{label}</span>
@@ -171,7 +333,8 @@ const VInput: React.FC<{ label: string, name: string, value: string, onChange: (
         value={value}
         onChange={onChange}
         className="w-full rounded-xl border-slate-200 bg-slate-50 text-slate-900 focus:ring-sky-500 focus:border-sky-500 text-sm py-2.5 px-4 font-bold" 
-        type="text" 
+        type="text"
+        inputMode="decimal"
       />
       {unit && <span className="absolute right-4 top-2.5 text-[10px] font-bold text-slate-300">{unit}</span>}
     </div>
