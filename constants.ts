@@ -14,5 +14,5 @@ export const INITIAL_CLINICAL_DATA: ClinicalData = {
     spo2: '92',
     urea: '8.5'
   },
-  notes: 'Patient presents with productive cough for 4 days, fever, and shortness of breath.'
+  notes: ''
 };
